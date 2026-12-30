@@ -378,8 +378,10 @@ func describe(in hookInput) string {
 // and blank lines could push an argument off the screen.
 func clip(s string) (string, bool) {
 	var lines []string
-	for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
+	breaks := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
+	for _, l := range strings.Split(breaks.Replace(s), "\n") {
+		// Collapsing spaces keeps padding from pushing text off the screen.
+		if l = strings.Join(strings.Fields(l), " "); l != "" {
 			lines = append(lines, l)
 		}
 	}

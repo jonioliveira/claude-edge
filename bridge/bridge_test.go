@@ -295,6 +295,9 @@ func TestClipCapsLines(t *testing.T) {
 	if !cut || strings.Count(body, "\n") != maxLines {
 		t.Fatalf("cut=%v %q", cut, body)
 	}
+	if body, _ := clip("a" + strings.Repeat(" ", 500) + "b\u2028c\rd"); body != "a b\nc\nd" {
+		t.Fatalf("whitespace: %q", body)
+	}
 	if _, cut := clip("a\nb"); cut {
 		t.Fatal("short body marked cut")
 	}
