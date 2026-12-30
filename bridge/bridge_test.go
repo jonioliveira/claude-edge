@@ -295,11 +295,16 @@ func TestClipCapsLines(t *testing.T) {
 	if !cut || strings.Count(body, "\n") != maxLines {
 		t.Fatalf("cut=%v %q", cut, body)
 	}
-	if body, cut := clip("a" + strings.Repeat(" ", 500) + "b\u2028c\rd"); body != "a b\nc\nd" || !cut {
+	if body, cut := clip("a" + strings.Repeat(" ", 500) + "b\u2028c\rd"); body != "a b\nc\nd\n[alterado]" || !cut {
 		t.Fatalf("whitespace: %q %v", body, cut)
 	}
-	if body, cut := clip("rm\u200b -rf\u2800"); body != "rm¿ -rf¿" || !cut {
-		t.Fatalf("invisible: %q %v", body, cut)
+	for _, inv := range []string{"\u200b", "\u2800", "\ufe0f", "\U000e0100", "\u034f"} {
+		if body, cut := clip("rm" + inv + " -rf"); body != "rm¿ -rf\n[alterado]" || !cut {
+			t.Fatalf("invisible %q: %q %v", inv, body, cut)
+		}
+	}
+	if body, cut := clip("ação\nok"); cut || body != "ação\nok" {
+		t.Fatalf("plain text marked: %q", body)
 	}
 	if _, cut := clip("a\nb"); cut {
 		t.Fatal("short body marked cut")

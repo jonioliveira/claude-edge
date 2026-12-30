@@ -375,13 +375,14 @@ func describe(in hookInput) string {
 	return string(in.ToolInput)
 }
 
-// visible turns characters that draw nothing into '¿', so they cannot hide text.
+// visible turns characters that may draw nothing into '¿', so they cannot hide text.
+// An allowlist: only graphic runes and ASCII blanks pass.
 func visible(r rune) rune {
 	switch {
 	case r == '\t' || r == ' ':
 		return r
-	case unicode.Is(unicode.Cc, r), unicode.Is(unicode.Cf, r),
-		r == 0x2800, r == 0x3164, r == 0x115F, r == 0x1160, r == 0xFFA0:
+	case !unicode.IsGraphic(r), unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector),
+		r == 0x2800, r == 0x3164, r == 0x115F, r == 0x1160, r == 0xFFA0, r == 0x17B4, r == 0x17B5:
 		return '¿'
 	}
 	return r
@@ -392,15 +393,15 @@ func visible(r rune) rune {
 func clip(s string) (string, bool) {
 	var lines []string
 	breaks := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
-	altered := false
 	for _, l := range strings.Split(breaks.Replace(s), "\n") {
-		// Collapsing spaces keeps padding from pushing text off the screen; any change counts as cut.
-		c := strings.Join(strings.Fields(strings.Map(visible, l)), " ")
-		altered = altered || c != strings.TrimSpace(l)
-		if c != "" {
+		// Collapsing spaces keeps padding from pushing text off the screen.
+		if c := strings.Join(strings.Fields(strings.Map(visible, l)), " "); c != "" {
 			lines = append(lines, c)
 		}
 	}
+	// Anything shown that is not the original counts as cut, and says so in the
+	// body, so the voice path hears it too.
+	altered := strings.Join(lines, "\n") != strings.TrimSpace(s)
 	more := len(lines) > maxLines
 	if more {
 		lines = lines[:maxLines]
@@ -412,7 +413,10 @@ func clip(s string) (string, bool) {
 	if more {
 		return string(r) + "\n… [+linhas]", true
 	}
-	return string(r), altered
+	if altered {
+		return string(r) + "\n[alterado]", true
+	}
+	return string(r), false
 }
 
 // ---- Edge and phone side (behind the tunnel, bearer token) ----
