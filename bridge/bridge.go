@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const maxBody = 600 // runes sent to the Edge
@@ -374,29 +375,44 @@ func describe(in hookInput) string {
 	return string(in.ToolInput)
 }
 
+// visible turns characters that draw nothing into '¿', so they cannot hide text.
+func visible(r rune) rune {
+	switch {
+	case r == '\t' || r == ' ':
+		return r
+	case unicode.Is(unicode.Cc, r), unicode.Is(unicode.Cf, r),
+		r == 0x2800, r == 0x3164, r == 0x115F, r == 0x1160, r == 0xFFA0:
+		return '¿'
+	}
+	return r
+}
+
 // clip also caps lines: the Edge drops what does not fit without saying so,
 // and blank lines could push an argument off the screen.
 func clip(s string) (string, bool) {
 	var lines []string
 	breaks := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
+	altered := false
 	for _, l := range strings.Split(breaks.Replace(s), "\n") {
-		// Collapsing spaces keeps padding from pushing text off the screen.
-		if l = strings.Join(strings.Fields(l), " "); l != "" {
-			lines = append(lines, l)
+		// Collapsing spaces keeps padding from pushing text off the screen; any change counts as cut.
+		c := strings.Join(strings.Fields(strings.Map(visible, l)), " ")
+		altered = altered || c != strings.TrimSpace(l)
+		if c != "" {
+			lines = append(lines, c)
 		}
 	}
-	cut := false
-	if len(lines) > maxLines {
-		lines, cut = lines[:maxLines], true
+	more := len(lines) > maxLines
+	if more {
+		lines = lines[:maxLines]
 	}
 	r := []rune(strings.Join(lines, "\n"))
 	if len(r) > maxBody {
 		return fmt.Sprintf("%s… [+%d]", string(r[:maxBody]), len(r)-maxBody), true
 	}
-	if cut {
+	if more {
 		return string(r) + "\n… [+linhas]", true
 	}
-	return string(r), false
+	return string(r), altered
 }
 
 // ---- Edge and phone side (behind the tunnel, bearer token) ----
