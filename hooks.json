@@ -1,0 +1,49 @@
+{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 300,
+            "command": "curl -sf --noproxy '*' -m 290 -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8790/hook || true"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 1200,
+            "command": "curl -sf --noproxy '*' -m 1190 -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8790/hook || true"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 300,
+            "command": "curl -sf --noproxy '*' -m 290 -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8790/hook || true"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 5,
+            "command": "curl -sf --noproxy '*' -m 4 -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8790/hook || true"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+import Toybox.Lang;
+
+// Copy to Config.mc (git-ignored) and fill in.
+const BASE_URL as String = "https://your-tunnel";  // no trailing slash
+const TOKEN as String = "the same value as EDGE_TOKEN";

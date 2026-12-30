@@ -1,0 +1,6 @@
+edge/source/Config.mc
+edge/bin/
+developer_key*
+.env
+bridge/claude-edge
+.DS_Store
