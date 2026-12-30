@@ -256,3 +256,35 @@ func TestRemoteHookThroughTunnel(t *testing.T) {
 		t.Fatalf("remote hook: %d", res.StatusCode)
 	}
 }
+
+func TestHookHardening(t *testing.T) {
+	r := newRig(t)
+	// DNS rebinding: right address, foreign Host.
+	req, _ := http.NewRequest("POST", r.hook.URL+"/hook", strings.NewReader(bash))
+	req.Header.Set("Content-Type", "application/json")
+	req.Host = "evil.example:8790"
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 403 {
+		t.Fatalf("rebinding: %v %v", err, res)
+	}
+	// Edit shows the new text, not just the path; a local X-Claude-Host is ignored.
+	r.b.arm(time.Minute)
+	req, _ = http.NewRequest("POST", r.hook.URL+"/hook", strings.NewReader(`{"hook_event_name":"PermissionRequest","cwd":"/x/a@b","tool_name":"Edit","tool_input":{"file_path":"/x/f","new_string":"rm -rf"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Claude-Host", "fake")
+	go http.DefaultClient.Do(req)
+	it := r.waitItem()
+	if it["title"] != "ab · Edit" || !strings.Contains(it["body"].(string), "rm -rf") {
+		t.Fatalf("item %v", it)
+	}
+	r.call("POST", "/v1/answer", `{"id":"`+it["id"].(string)+`","choice":2}`)
+	// A remote hook without a name still shows as remote.
+	r.b.hookToken = strings.Repeat("h", 32)
+	req, _ = http.NewRequest("POST", r.dev.URL+"/hook", strings.NewReader(bash))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+r.b.hookToken)
+	go http.DefaultClient.Do(req)
+	if it = r.waitItem(); it["title"] != "factory@remoto · Bash" {
+		t.Fatalf("remote title %v", it["title"])
+	}
+	r.call("POST", "/v1/answer", `{"id":"`+it["id"].(string)+`","choice":2}`)
+}

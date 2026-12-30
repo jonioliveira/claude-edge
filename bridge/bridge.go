@@ -101,7 +101,7 @@ func (b *Bridge) ask(ctx context.Context, it *item) answer {
 	for {
 		select {
 		case a := <-it.reply:
-			log.Printf("%s: respondido %+v", it.ID, a)
+			log.Printf("%s: respondido wait=%v yes=%v texto=%d", it.ID, a.wait, a.yes, len(a.text))
 			return a
 		case <-ctx.Done():
 			log.Printf("%s: %v", it.ID, context.Cause(ctx))
@@ -195,7 +195,21 @@ type askInput struct {
 	} `json:"questions"`
 }
 
+// HookHandler serves the loopback listener. Checking Host stops DNS rebinding: a web page
+// whose name resolves to 127.0.0.1 would otherwise be same-origin and skip the CORS preflight.
 func (b *Bridge) HookHandler() http.Handler {
+	mux := b.hookMux()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h, _, _ := strings.Cut(r.Host, ":"); h != "127.0.0.1" && h != "localhost" {
+			http.Error(w, "loopback only", http.StatusForbidden)
+			return
+		}
+		r.Header.Del("X-Claude-Host") // local requests are this machine
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (b *Bridge) hookMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /hook", b.hook)
 	return mux
@@ -212,7 +226,7 @@ func (b *Bridge) hook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	if h := []rune(r.Header.Get("X-Claude-Host")); len(h) > 0 {
+	if h := []rune(strings.Map(safeRune, r.Header.Get("X-Claude-Host"))); len(h) > 0 {
 		in.host = string(h[:min(len(h), 20)])
 	}
 	log.Printf("hook %s %s %s armado=%v", in.Event, in.Tool, in.host, b.armed())
@@ -316,10 +330,18 @@ func toolKey(in hookInput) string {
 	return in.Tool + "\x00" + string(norm)
 }
 
+// safeRune drops '@' and control characters so names cannot fake the host suffix.
+func safeRune(r rune) rune {
+	if r == '@' || r < ' ' || r == 0x7f {
+		return -1
+	}
+	return r
+}
+
 func project(in hookInput) string {
 	name := "claude"
 	if in.Cwd != "" {
-		name = filepath.Base(in.Cwd)
+		name = strings.Map(safeRune, filepath.Base(in.Cwd))
 	}
 	if in.host != "" {
 		name += "@" + in.host
@@ -333,9 +355,15 @@ func describe(in hookInput) string {
 	if json.Unmarshal(in.ToolInput, &m) != nil {
 		return string(in.ToolInput)
 	}
+	// The main field first, then every other field: approving must not hide arguments.
 	for _, k := range []string{"command", "file_path", "url", "plan"} {
 		if s, ok := m[k].(string); ok && s != "" {
-			return s
+			delete(m, k)
+			if len(m) == 0 {
+				return s
+			}
+			rest, _ := json.Marshal(m)
+			return s + "\n" + string(rest)
 		}
 	}
 	return string(in.ToolInput)
@@ -374,13 +402,17 @@ func (b *Bridge) DeviceHandler() http.Handler {
 		writeJSON(w, http.StatusOK, obj{"say": "Armado."})
 	})
 	want := []byte("Bearer " + b.token)
-	hooks := b.HookHandler()
+	hooks := b.hookMux()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Hooks from other machines carry their own token: a leaked one cannot read or answer the queue.
 		if r.URL.Path == "/hook" {
 			if b.hookToken == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+b.hookToken)) != 1 {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
+			}
+			// A remote request always shows as remote, even without a name.
+			if r.Header.Get("X-Claude-Host") == "" {
+				r.Header.Set("X-Claude-Host", "remoto")
 			}
 			hooks.ServeHTTP(w, r)
 			return
