@@ -17,6 +17,7 @@ import (
 )
 
 const maxBody = 600 // runes sent to the Edge
+const maxLines = 10
 
 const waitLabel = "Espera"
 
@@ -226,9 +227,7 @@ func (b *Bridge) hook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	if h := []rune(strings.Map(safeRune, r.Header.Get("X-Claude-Host"))); len(h) > 0 {
-		in.host = string(h[:min(len(h), 20)])
-	}
+	in.host = short(r.Header.Get("X-Claude-Host"))
 	log.Printf("hook %s %s %s armado=%v", in.Event, in.Tool, in.host, b.armed())
 	switch in.Event {
 	case "Stop":
@@ -330,21 +329,27 @@ func toolKey(in hookInput) string {
 	return in.Tool + "\x00" + string(norm)
 }
 
-// safeRune drops '@' and control characters so names cannot fake the host suffix.
+// safeRune drops '/' and control characters so a name cannot fake the host prefix.
 func safeRune(r rune) rune {
-	if r == '@' || r < ' ' || r == 0x7f {
+	if r == '/' || r < ' ' || r == 0x7f {
 		return -1
 	}
 	return r
 }
 
+func short(s string) string {
+	r := []rune(strings.Join(strings.Fields(strings.Map(safeRune, s)), " "))
+	return string(r[:min(len(r), 20)])
+}
+
+// project puts the machine first: the Edge truncates titles at the end.
 func project(in hookInput) string {
 	name := "claude"
-	if in.Cwd != "" {
-		name = strings.Map(safeRune, filepath.Base(in.Cwd))
+	if p := short(filepath.Base(in.Cwd)); in.Cwd != "" && p != "" {
+		name = p
 	}
 	if in.host != "" {
-		name += "@" + in.host
+		name = in.host + "/" + name
 	}
 	return name
 }
@@ -369,12 +374,27 @@ func describe(in hookInput) string {
 	return string(in.ToolInput)
 }
 
+// clip also caps lines: the Edge drops what does not fit without saying so,
+// and blank lines could push an argument off the screen.
 func clip(s string) (string, bool) {
-	r := []rune(strings.TrimSpace(s))
-	if len(r) <= maxBody {
-		return string(r), false
+	var lines []string
+	for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
 	}
-	return fmt.Sprintf("%s… [+%d]", string(r[:maxBody]), len(r)-maxBody), true
+	cut := false
+	if len(lines) > maxLines {
+		lines, cut = lines[:maxLines], true
+	}
+	r := []rune(strings.Join(lines, "\n"))
+	if len(r) > maxBody {
+		return fmt.Sprintf("%s… [+%d]", string(r[:maxBody]), len(r)-maxBody), true
+	}
+	if cut {
+		return string(r) + "\n… [+linhas]", true
+	}
+	return string(r), false
 }
 
 // ---- Edge and phone side (behind the tunnel, bearer token) ----
@@ -410,8 +430,8 @@ func (b *Bridge) DeviceHandler() http.Handler {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
-			// A remote request always shows as remote, even without a name.
-			if r.Header.Get("X-Claude-Host") == "" {
+			// A remote request always shows as remote, even when the name sanitises to nothing.
+			if short(r.Header.Get("X-Claude-Host")) == "" {
 				r.Header.Set("X-Claude-Host", "remoto")
 			}
 			hooks.ServeHTTP(w, r)

@@ -248,7 +248,7 @@ func TestRemoteHookThroughTunnel(t *testing.T) {
 	done := make(chan *http.Response, 1)
 	go func() { done <- post("Bearer " + r.b.hookToken) }()
 	it := r.waitItem()
-	if it["title"] != "factory@brokkr · Bash" {
+	if it["title"] != "brokkr/factory · Bash" {
 		t.Fatalf("title %v", it["title"])
 	}
 	r.call("POST", "/v1/answer", `{"id":"`+it["id"].(string)+`","choice":0}`)
@@ -273,7 +273,7 @@ func TestHookHardening(t *testing.T) {
 	req.Header.Set("X-Claude-Host", "fake")
 	go http.DefaultClient.Do(req)
 	it := r.waitItem()
-	if it["title"] != "ab · Edit" || !strings.Contains(it["body"].(string), "rm -rf") {
+	if it["title"] != "a@b · Edit" || !strings.Contains(it["body"].(string), "rm -rf") {
 		t.Fatalf("item %v", it)
 	}
 	r.call("POST", "/v1/answer", `{"id":"`+it["id"].(string)+`","choice":2}`)
@@ -282,9 +282,20 @@ func TestHookHardening(t *testing.T) {
 	req, _ = http.NewRequest("POST", r.dev.URL+"/hook", strings.NewReader(bash))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+r.b.hookToken)
+	req.Header.Set("X-Claude-Host", " / ")
 	go http.DefaultClient.Do(req)
-	if it = r.waitItem(); it["title"] != "factory@remoto · Bash" {
+	if it = r.waitItem(); it["title"] != "remoto/factory · Bash" {
 		t.Fatalf("remote title %v", it["title"])
 	}
 	r.call("POST", "/v1/answer", `{"id":"`+it["id"].(string)+`","choice":2}`)
+}
+
+func TestClipCapsLines(t *testing.T) {
+	body, cut := clip("a\n\n\n\n\n\n\n\n\n\n\n\n\n\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl")
+	if !cut || strings.Count(body, "\n") != maxLines {
+		t.Fatalf("cut=%v %q", cut, body)
+	}
+	if _, cut := clip("a\nb"); cut {
+		t.Fatal("short body marked cut")
+	}
 }

@@ -65,7 +65,7 @@ with `/hooks`. In a new project, hooks only run after you accept the trust dialo
 
       mkdir -p ~/.claude-edge && umask 077 && printf 'Authorization: Bearer %s\n' "$HOOK_TOKEN" > ~/.claude-edge/hook-header
 
-  The Edge then shows the machine next to the project (`factory@laptop · Bash`).
+  The Edge then shows the machine next to the project (`laptop/factory · Bash`).
 
 The hooks are `curl ... || true`, not `type: "http"`: with the bridge down, an HTTP hook shows
 "hook failed" on every tool call and every turn end; curl fails silently and the prompt goes to the
